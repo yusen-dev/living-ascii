@@ -228,9 +228,11 @@ export function buildField(renderer, opts) {
   };
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+  const groundGeo = new THREE.PlaneGeometry(2, 2);
+  const groundMat = new THREE.ShaderMaterial({
     uniforms, vertexShader: QUAD_VS, fragmentShader: GROUND_FS, depthWrite: false,
-  }));
+  });
+  const ground = new THREE.Mesh(groundGeo, groundMat);
   ground.renderOrder = -1;
   const colorMat = new THREE.ShaderMaterial({ uniforms, vertexShader: STRAND_VS, fragmentShader: STRAND_FS, side: THREE.DoubleSide });
   const dirMat = new THREE.ShaderMaterial({ uniforms, vertexShader: STRAND_VS, fragmentShader: DIR_FS, side: THREE.DoubleSide });
@@ -249,5 +251,18 @@ export function buildField(renderer, opts) {
     strands.material = colorMat;
     ground.visible = true;
   }
-  return { scene, camera, count, update: (t) => { uniforms.uT.value = t; }, renderDirection };
+  function setParams({ wind, light, amp }) {
+    if (wind !== undefined) uniforms.uWind.value.set(Math.cos(wind), Math.sin(wind));
+    if (light !== undefined) uniforms.uLight.value = light;
+    if (amp !== undefined) uniforms.uAmp.value = amp;
+  }
+  function dispose() {
+    photo.dispose();
+    geo.dispose();
+    groundGeo.dispose();
+    groundMat.dispose();
+    colorMat.dispose();
+    dirMat.dispose();
+  }
+  return { scene, camera, count, uniforms, update: (t) => { uniforms.uT.value = t; }, setParams, renderDirection, dispose };
 }

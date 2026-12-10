@@ -11,9 +11,26 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.join(ROOT, 'out');
 const PORT = Number(process.env.PORT || 5177);
 const MIME = {
-  '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json',
+  '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.mp4': 'video/mp4',
 };
+const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
+
+function listImages() {
+  const results = [];
+  for (const dir of ['examples', 'input']) {
+    const abs = path.join(ROOT, dir);
+    if (!fs.existsSync(abs)) continue;
+    for (const name of fs.readdirSync(abs).sort()) {
+      if (name.startsWith('.')) continue;
+      const full = path.join(abs, name);
+      if (!fs.statSync(full).isFile()) continue;
+      if (!IMAGE_EXTS.has(path.extname(name).toLowerCase())) continue;
+      results.push({ path: `${dir}/${name}`, name, group: dir });
+    }
+  }
+  return results;
+}
 
 const readBody = (req) => new Promise((resolve, reject) => {
   const chunks = [];
@@ -22,7 +39,7 @@ const readBody = (req) => new Promise((resolve, reject) => {
   req.on('error', reject);
 });
 
-const safeTag = (t) => (t || 'loop').replace(/[^a-z0-9_-]/gi, '');
+const safeTag = (t) => (t || '').replace(/[^a-z0-9_-]/gi, '') || 'loop';
 
 function encode(tag, fps) {
   const file = path.join(OUT, `${tag}.mp4`);
@@ -39,6 +56,12 @@ function encode(tag, fps) {
 http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   try {
+    if (req.method === 'GET' && url.pathname === '/api/images') {
+      res.setHeader('content-type', 'application/json');
+      res.setHeader('cache-control', 'no-store');
+      res.end(JSON.stringify({ images: listImages() }));
+      return;
+    }
     if (req.method === 'POST' && url.pathname === '/frame') {
       const dir = path.join(OUT, safeTag(url.searchParams.get('tag')));
       const i = Number(url.searchParams.get('i'));
