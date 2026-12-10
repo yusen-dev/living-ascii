@@ -81,6 +81,12 @@ function buildAtlas() {
 
 const QUAD_VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
+let cachedAtlas = null;
+function getAtlas() {
+  if (!cachedAtlas) cachedAtlas = buildAtlas();
+  return cachedAtlas;
+}
+
 export class AsciiStrokes {
   constructor(renderer, W, H, { sat = 0.97, glyphBoost = 2.0, highlightBoost = 1.3, lift = 1.0 } = {}) {
     this.renderer = renderer;
@@ -88,7 +94,7 @@ export class AsciiStrokes {
     this.cellRT = new THREE.WebGLRenderTarget(cols, rows, {
       type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false,
     });
-    const atlas = buildAtlas();
+    const atlas = getAtlas();
     this.atlas = atlas;
     const cell = new THREE.Vector2(CELL_W, CELL_H), res = new THREE.Vector2(W, H);
 
@@ -200,5 +206,20 @@ export class AsciiStrokes {
     this.reduceMat.uniforms.tDir.value = dirTex;
     this.pass(this.reduceMat, this.cellRT);
     this.pass(this.drawMat, null);
+  }
+
+  setParams({ sat, glyphBoost, highlightBoost, lift }) {
+    const u = this.drawMat.uniforms;
+    if (sat !== undefined) u.uSat.value = sat;
+    if (glyphBoost !== undefined) u.uGlyphBoost.value = glyphBoost;
+    if (highlightBoost !== undefined) u.uHighlightBoost.value = highlightBoost;
+    if (lift !== undefined) u.uLift.value = lift;
+  }
+
+  dispose() {
+    this.cellRT.dispose();
+    this.reduceMat.dispose();
+    this.drawMat.dispose();
+    this.quad.geometry.dispose();
   }
 }

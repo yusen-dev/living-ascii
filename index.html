@@ -4,19 +4,292 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Living ASCII</title>
-  <style>
-    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-    canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
-    #hud { position: fixed; left: 12px; bottom: 10px; font: 12px/1.4 Menlo, monospace; color: #9fb48a; pointer-events: none; }
-    #hud code { color: #e8f5d0; }
-  </style>
+  <link rel="stylesheet" href="/src/styles.css">
   <script type="importmap">
     { "imports": { "three": "/node_modules/three/build/three.module.js" } }
   </script>
 </head>
 <body>
-  <canvas id="c"></canvas>
-  <div id="hud">loading…</div>
+  <div class="app" id="app">
+    <main class="stage" id="stage">
+      <header class="stage-top">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">//</span>
+          <div>
+            <div class="brand-title">living-ascii</div>
+            <div class="brand-sub" id="brand-sub">seamless ASCII strand loop</div>
+          </div>
+        </div>
+        <div class="stage-actions">
+          <div class="segmented" role="group" aria-label="Render Mode">
+            <button type="button" class="seg-btn active" data-mode="ascii" id="btn-mode-ascii">ASCII</button>
+            <button type="button" class="seg-btn" data-mode="flow" id="btn-mode-flow">Flow</button>
+          </div>
+          <button type="button" class="icon-btn" id="btn-compare" title="Toggle original source comparison">Compare</button>
+          <button type="button" class="icon-btn" id="btn-panel" title="Toggle dashboard [H]">Hide Panel</button>
+        </div>
+      </header>
+
+      <div class="viewport">
+        <canvas id="c"></canvas>
+        <img id="compare-img" alt="Cropped source preview" hidden>
+      </div>
+
+      <div class="drop-overlay" aria-hidden="true">
+        <div class="drop-overlay-inner">
+          Drop image to load
+          <span>PNG, JPG, WebP, or GIF</span>
+        </div>
+      </div>
+
+      <footer class="stage-bottom">
+        <div class="transport">
+          <button type="button" class="play-btn" id="btn-play">Pause</button>
+          <div class="phase-wrap">
+            <input type="range" id="ctrl-phase" min="0" max="1" step="0.001" value="0" aria-label="Loop phase">
+            <span class="phase-val" id="val-phase">t=0.000</span>
+          </div>
+        </div>
+        <div id="hud">
+          <span id="hud-info">loading…</span>
+          <span class="hud-hints">[M] mode · [Space] pause · [H] panel · drop image anywhere</span>
+        </div>
+      </footer>
+    </main>
+
+    <aside class="sidebar" id="sidebar" aria-label="Controls Dashboard">
+      <div class="sidebar-scroll">
+        <!-- 01 Image Source -->
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title"><span class="card-num">01</span> Image Source</div>
+            <span class="card-badge" id="src-dims">—</span>
+          </div>
+
+          <label class="dropzone" id="dropzone">
+            <input type="file" id="file-input" accept="image/*">
+            <img class="thumb" id="src-thumb" alt="">
+            <div class="dropzone-meta">
+              <div class="dropzone-name" id="src-name">grass.png</div>
+              <div class="dropzone-sub">Click to choose file, drop, or paste</div>
+            </div>
+            <span class="btn btn-sm">Browse</span>
+          </label>
+
+          <div class="field">
+            <div class="field-row">
+              <label class="field-label" for="repo-images">Library (examples &amp; input)</label>
+              <button type="button" class="btn btn-sm" id="btn-refresh-images" title="Refresh folder list">Refresh</button>
+            </div>
+            <select id="repo-images"></select>
+          </div>
+        </section>
+
+        <!-- 02 Motion & Speed -->
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title"><span class="card-num">02</span> Motion &amp; Speed</div>
+            <span class="card-badge" id="motion-badge">1.00× · 12s</span>
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <label class="field-label" for="ctrl-speed">Playback Speed</label>
+              <span class="field-val" id="val-speed">1.00×</span>
+            </div>
+            <input type="range" id="ctrl-speed" min="0.25" max="3" step="0.05" value="1">
+            <div class="chip-row" id="speed-presets">
+              <button type="button" class="chip" data-speed="0.5">0.5×</button>
+              <button type="button" class="chip active" data-speed="1">1×</button>
+              <button type="button" class="chip" data-speed="1.5">1.5×</button>
+              <button type="button" class="chip" data-speed="2">2×</button>
+              <button type="button" class="chip" data-speed="3">3×</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <label class="field-label" for="ctrl-loop">Loop Duration (s)</label>
+              <span class="field-val" id="val-loop">12s</span>
+            </div>
+            <input type="range" id="ctrl-loop" min="2" max="30" step="1" value="12">
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <label class="field-label" for="ctrl-amp">Sway Amplitude</label>
+              <span class="field-val" id="val-amp">1.00</span>
+            </div>
+            <input type="range" id="ctrl-amp" min="0" max="2.5" step="0.05" value="1">
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <span class="field-label">Wind Direction</span>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" class="chip active" id="btn-wind-auto">Auto</button>
+                <span class="field-val" id="val-wind">0°</span>
+              </div>
+            </div>
+            <div class="wind-row">
+              <svg class="compass" id="wind-compass" viewBox="0 0 36 36" aria-label="Wind direction dial">
+                <circle cx="18" cy="18" r="15" fill="none" stroke="rgba(196,221,120,0.18)" stroke-width="1"/>
+                <line id="wind-needle" x1="18" y1="18" x2="30" y2="18" stroke="#c4dd78" stroke-width="2" stroke-linecap="round"/>
+                <circle cx="18" cy="18" r="2.2" fill="#eef0dc"/>
+              </svg>
+              <div class="wind-slider-wrap">
+                <input type="range" id="ctrl-wind" min="0" max="360" step="1" value="0">
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 03 Light & ASCII -->
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title"><span class="card-num">03</span> Light &amp; ASCII</div>
+            <span class="card-badge" id="strand-badge">—</span>
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <label class="field-label" for="ctrl-light">Light Angle</label>
+              <span class="field-val" id="val-light">130°</span>
+            </div>
+            <input type="range" id="ctrl-light" min="0" max="360" step="1" value="130">
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <label class="field-label" for="ctrl-density">Strand Density</label>
+              <span class="field-val" id="val-density">1.00×</span>
+            </div>
+            <input type="range" id="ctrl-density" min="0.25" max="2.5" step="0.05" value="1">
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <label class="field-label" for="ctrl-sat">Saturation</label>
+              <span class="field-val" id="val-sat">0.97</span>
+            </div>
+            <input type="range" id="ctrl-sat" min="0" max="1.5" step="0.01" value="0.97">
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <label class="field-label" for="ctrl-glyph-boost">Stroke Contrast</label>
+              <span class="field-val" id="val-glyph-boost">2.00</span>
+            </div>
+            <input type="range" id="ctrl-glyph-boost" min="0.5" max="4" step="0.05" value="2">
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <label class="field-label" for="ctrl-highlight-boost">Highlight Boost</label>
+              <span class="field-val" id="val-highlight-boost">1.30</span>
+            </div>
+            <input type="range" id="ctrl-highlight-boost" min="0.5" max="2.5" step="0.05" value="1.3">
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <label class="field-label" for="ctrl-lift">Exposure / Lift</label>
+              <span class="field-val" id="val-lift">1.00</span>
+            </div>
+            <input type="range" id="ctrl-lift" min="0.4" max="1.6" step="0.02" value="1">
+          </div>
+        </section>
+
+        <!-- 04 Frame & Export -->
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title"><span class="card-num">04</span> Frame &amp; Export</div>
+            <span class="card-badge" id="res-badge">1080×auto</span>
+          </div>
+
+          <div class="field">
+            <span class="field-label">Resolution Presets</span>
+            <div class="chip-row" id="res-presets">
+              <button type="button" class="chip active" data-w="1080" data-h="auto">1080 Auto</button>
+              <button type="button" class="chip" data-w="1080" data-h="1080">Square</button>
+              <button type="button" class="chip" data-w="1920" data-h="1080">1080p</button>
+              <button type="button" class="chip" data-w="2560" data-h="1600">2560×1600</button>
+              <button type="button" class="chip" data-w="1290" data-h="2796">Phone</button>
+              <button type="button" class="chip" data-w="3840" data-h="2160">4K</button>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="field">
+              <label class="field-label" for="ctrl-width">Width (px)</label>
+              <input type="number" id="ctrl-width" min="64" max="3840" step="2" value="1080">
+            </div>
+            <div class="field">
+              <div class="field-row">
+                <label class="field-label" for="ctrl-height">Height</label>
+                <button type="button" class="chip active" id="btn-height-auto">Auto</button>
+              </div>
+              <input type="number" id="ctrl-height" min="64" max="3840" step="2" value="1080" disabled>
+            </div>
+          </div>
+
+          <div class="field" id="focus-section">
+            <div class="field-row">
+              <span class="field-label">Crop Focus</span>
+              <span class="field-val" id="val-focus">0.50, 0.50</span>
+            </div>
+            <div class="focus-pad-wrap">
+              <div class="focus-pad disabled" id="focus-pad" title="Drag to choose crop region">
+                <div class="focus-dot" id="focus-dot" style="left:50%;top:50%"></div>
+              </div>
+              <div class="focus-sliders">
+                <input type="range" id="ctrl-focus-x" min="0" max="1" step="0.01" value="0.5" disabled aria-label="Crop focus X">
+                <input type="range" id="ctrl-focus-y" min="0" max="1" step="0.01" value="0.5" disabled aria-label="Crop focus Y">
+              </div>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="field">
+              <span class="field-label">Export Layer</span>
+              <div class="chip-row" id="export-layer-chips">
+                <button type="button" class="chip active" data-exp="ascii">ASCII</button>
+                <button type="button" class="chip" data-exp="flow">Flow</button>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label" for="ctrl-fps">Export FPS</label>
+              <select id="ctrl-fps">
+                <option value="24">24 fps</option>
+                <option value="30" selected>30 fps</option>
+                <option value="60">60 fps</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="export-actions">
+            <button type="button" class="btn btn-primary" id="btn-export">Export MP4</button>
+            <button type="button" class="btn" id="btn-snapshot" title="Download current frame as PNG">Save PNG</button>
+          </div>
+
+          <div class="progress-box" id="export-progress" hidden>
+            <div class="progress-bar-track">
+              <div class="progress-bar-fill" id="export-progress-fill"></div>
+            </div>
+            <div class="progress-text" id="export-progress-text">preparing…</div>
+            <div class="export-links" id="export-links"></div>
+          </div>
+        </section>
+      </div>
+
+      <div class="sidebar-footer">
+        <button type="button" class="btn btn-sm" id="btn-reset">Reset</button>
+        <span class="toast" id="toast" aria-live="polite"></span>
+        <button type="button" class="btn btn-sm" id="btn-copy-url">Copy URL</button>
+      </div>
+    </aside>
+  </div>
+
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

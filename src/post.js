@@ -20,21 +20,23 @@ const FINAL_FS = /* glsl */`
     gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
   }`;
 
-export function makePost(renderer, W, H, field) {
+export function makePost(renderer, W, H, field, asciiOpts) {
   const rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 4 });
   const dirRT = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType });
-  const ascii = new AsciiStrokes(renderer, W, H);
+  const ascii = new AsciiStrokes(renderer, W, H, asciiOpts);
   const finalMat = new THREE.ShaderMaterial({
     uniforms: { tScene: { value: rt.texture }, uFrame: { value: 0 } },
     vertexShader: QUAD_VS, fragmentShader: FINAL_FS, depthTest: false, depthWrite: false,
   });
   const quadScene = new THREE.Scene();
-  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), finalMat);
+  const quadGeo = new THREE.PlaneGeometry(2, 2);
+  const quad = new THREE.Mesh(quadGeo, finalMat);
   quad.frustumCulled = false;
   quadScene.add(quad);
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   return {
     rt,
+    ascii,
     renderScene(frame) {
       finalMat.uniforms.uFrame.value = frame % 997;
       renderer.setRenderTarget(rt);
@@ -50,6 +52,13 @@ export function makePost(renderer, W, H, field) {
       }
       renderer.setRenderTarget(null);
       renderer.render(quadScene, cam);
+    },
+    dispose() {
+      rt.dispose();
+      dirRT.dispose();
+      ascii.dispose();
+      finalMat.dispose();
+      quadGeo.dispose();
     },
   };
 }
