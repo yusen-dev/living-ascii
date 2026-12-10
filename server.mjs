@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import ffmpegPath from 'ffmpeg-static';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const OUT = path.join(ROOT, 'out');
+const OUT = process.env.LIVING_ASCII_OUT || path.join(ROOT, 'out');
 const PORT = Number(process.env.PORT || 5177);
 const MIME = {
   '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json',
@@ -24,19 +24,45 @@ const readBody = (req) => new Promise((resolve, reject) => {
 
 const safeTag = (t) => (t || 'loop').replace(/[^a-z0-9_-]/gi, '');
 
+// Never overwrite a finished export. Distinct image names can sanitize to
+// the same tag ("review meadow.png" and "review-meadow.png" both become
+// "review-meadow"), so a fixed out/<tag>.mp4 target silently replaces an
+// earlier export. Atomically reserve the first free name instead:
+// <tag>.mp4, then <tag>-2.mp4, <tag>-3.mp4, ... 'wx' fails with EEXIST if
+// the name is taken, so another export that claims a name between selection
+// and encoding can never steal it. The actual path is returned to the
+// client. Exports of the same tag still share one frames dir, so concurrent
+// same-tag exports can interleave frames; that isolation is out of scope.
+function reserveOutFile(tag) {
+  fs.mkdirSync(OUT, { recursive: true });
+  for (let n = 1; ; n++) {
+    const file = path.join(OUT, `${tag}${n === 1 ? '' : `-${n}`}.mp4`);
+    try {
+      fs.closeSync(fs.openSync(file, 'wx'));
+      return file;
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+    }
+  }
+}
+
 function encode(tag, fps) {
-  const file = path.join(OUT, `${tag}.mp4`);
+  const file = reserveOutFile(tag);
   const args = ['-y', '-framerate', String(fps), '-i', path.join(OUT, tag, 'f_%04d.png'),
     '-c:v', 'libx264', '-preset', 'slow', '-crf', '14', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', file];
   return new Promise((resolve) => {
     const p = spawn(ffmpegPath, args);
     let log = '';
     p.stderr.on('data', (d) => { log += d; });
-    p.on('close', (code) => resolve({ code, file: path.relative(ROOT, file), log: log.slice(-800) }));
+    p.on('close', (code) => {
+      // Don't leave a partial MP4 behind when encoding fails.
+      if (code !== 0) { try { fs.unlinkSync(file); } catch {} }
+      resolve({ code, file: path.relative(ROOT, file), log: log.slice(-800) });
+    });
   });
 }
 
-http.createServer(async (req, res) => {
+const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   try {
     if (req.method === 'POST' && url.pathname === '/frame') {
@@ -66,4 +92,11 @@ http.createServer(async (req, res) => {
   } catch (e) {
     res.statusCode = 500; res.end(String(e));
   }
-}).listen(PORT, '127.0.0.1', () => console.log(`living-ascii → http://localhost:${PORT}`));
+});
+
+// Only listen when run directly, so tests can import the helpers above.
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  server.listen(PORT, '127.0.0.1', () => console.log(`living-ascii → http://localhost:${PORT}`));
+}
+
+export { safeTag, reserveOutFile };
