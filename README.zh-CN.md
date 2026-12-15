@@ -126,6 +126,12 @@ git clone https://github.com/yusen-dev/living-ascii.git ~/.claude/skills/living-
 | `amp` | `1` | 摆动幅度 |
 | `density` | `1` | 草叶数量倍数 |
 | `loop` | `12` | 循环时长（秒） |
+| `transparent` | 关闭 | 画布透明模式，可选 `alpha`、`black`、`white` 或 `mask` |
+| `mask` | — | 蒙版模式使用的同尺寸灰度图，白色保留，黑色透明 |
+| `threshold` | `16` | 与黑色或白色的最大通道差值不超过此值时完全透明（0–255） |
+| `softness` | `4` | 超过阈值后的渐变宽度（0–255），设为 0 使用硬阈值 |
+| `chroma` | `0` | 同时去除最亮与最暗通道差值小于此值的灰雾（0–255） |
+| `sky` | `0` | 黑底或白底模式设为 `1` 时保护天际线以下的阴影 |
 | `fps` | `30` | 导出帧率 |
 | `t` | — | 定格在循环中的某个时刻（0–1），用来截静帧 |
 | `export` | — | `ascii`、`flow` 或两个都要：渲染一个完整循环并编码成 MP4 |
@@ -135,10 +141,29 @@ git clone https://github.com/yusen-dev/living-ascii.git ~/.claude/skills/living-
 </details>
 
 <details>
+<summary><strong>网页透明背景</strong></summary>
+
+带透明通道的图片使用 `?img=input/cutout.png&transparent=alpha`。
+单独提供蒙版时使用 `?img=input/photo.jpg&transparent=mask&mask=input/matte.png`。
+纯色背景可选 `transparent=white` 或 `transparent=black`。
+
+上方为暗色天空、下方为连续主体时可用
+`?img=input/photo.jpg&transparent=black&sky=1&threshold=18&softness=3`。
+可追加 `&chroma=15` 去除灰雾，也可能误删灰色主体。天空模式逐列估计密集前景的起始位置。
+遇到悬空物体、孔洞或前景和背景颜色相近的情况，建议使用独立蒙版。
+
+透明度图只在加载时计算一次，随后跟随草叶运动。ASCII 按字符网格计算覆盖率，
+天空模式会分别处理笔画和字符底色。可将画布或 iframe 叠加到有颜色的网页上查看效果。
+浏览器中的 ASCII 和 flow 均支持透明。导出 MP4 时会忽略这些选项，保留原有不透明画面。
+
+</details>
+
+<details>
 <summary><strong>文件结构</strong></summary>
 <br>
 
 ```
+src/transparency.js   源图透明度与可选天空识别
 src/maps.js      图片 → 起伏图和纹理方向图
 src/field.js     草叶、动态和光影（顶点 + 片元 shader）
 src/ascii.js     ASCII 层：笔画字形表和逐格配色

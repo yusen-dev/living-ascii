@@ -23,6 +23,12 @@ function mulberry32(a) {
 
 const COMMON = /* glsl */`
   uniform sampler2D tImg, tMap;
+  #ifdef USE_MATTE
+    uniform sampler2D tMatte;
+    float coverageAt(vec2 uv) { return textureLod(tMatte, uv, 0.0).r; }
+  #else
+    float coverageAt(vec2 uv) { return 1.0; }
+  #endif
   uniform vec2 uRes, uWind;
   uniform vec3 uSheen;
   uniform float uT, uLight, uAmp;
@@ -157,7 +163,7 @@ const STRAND_FS = /* glsl */`
     c += lightCol * glint * (0.25 + 0.6 * vGust) * (0.3 + dot(c, vec3(2.0)));
     // sheen where gusts flatten the strands, tinted by the image's own colour
     c += uSheen * vGust * sun * s * 0.6;
-    gl_FragColor = vec4(c, 1.0);
+    gl_FragColor = vec4(c, coverageAt(vRestUv));
   }`;
 
 // Direction pass for the ASCII layer: each strand writes its current heading
@@ -178,7 +184,7 @@ const GROUND_FS = /* glsl */`
   void main() {
     vec3 c = toLin(textureLod(tImg, vUv, 1.5).rgb) * 0.62;
     c *= poolTint(sunPool(windFrame(isoOf(vUv))));
-    gl_FragColor = vec4(c, 1.0);
+    gl_FragColor = vec4(c, coverageAt(vUv));
   }`;
 
 export const QUAD_VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.999, 1.0); }';
@@ -220,7 +226,7 @@ export function buildField(renderer, opts) {
   photo.generateMipmaps = true;
   photo.needsUpdate = true;
   const uniforms = {
-    tImg: { value: photo }, tMap: { value: opts.maps.tex },
+    tMatte: { value: opts.matte ?? null }, tImg: { value: photo }, tMap: { value: opts.maps.tex },
     uRes: { value: new THREE.Vector2(W, H) }, uT: { value: 0 },
     uWind: { value: new THREE.Vector2(Math.cos(opts.wind), Math.sin(opts.wind)) },
     uLight: { value: opts.light }, uAmp: { value: opts.amp },
@@ -228,11 +234,12 @@ export function buildField(renderer, opts) {
   };
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const defines = opts.matte ? { USE_MATTE: 1 } : {};
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-    uniforms, vertexShader: QUAD_VS, fragmentShader: GROUND_FS, depthWrite: false,
+    defines, uniforms, vertexShader: QUAD_VS, fragmentShader: GROUND_FS, depthWrite: false,
   }));
   ground.renderOrder = -1;
-  const colorMat = new THREE.ShaderMaterial({ uniforms, vertexShader: STRAND_VS, fragmentShader: STRAND_FS, side: THREE.DoubleSide });
+  const colorMat = new THREE.ShaderMaterial({ defines, uniforms, vertexShader: STRAND_VS, fragmentShader: STRAND_FS, side: THREE.DoubleSide });
   const dirMat = new THREE.ShaderMaterial({ uniforms, vertexShader: STRAND_VS, fragmentShader: DIR_FS, side: THREE.DoubleSide });
   const { geo, count } = strandGeometry(mulberry32(640), W, H, opts.density);
   const strands = new THREE.Mesh(geo, colorMat);

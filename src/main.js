@@ -15,12 +15,14 @@
 //   loop=12            loop length in seconds
 //   fps=30             export frame rate
 //   t=0.25             freeze at a loop phase (for stills)
+//   transparent=alpha|black|white|mask  optional canvas transparency (see README)
 //   export=ascii,flow  render one loop of each listed mode and encode MP4s
 // Keys: M switches mode, Space pauses.
 import * as THREE from 'three';
 import { loadImage, deriveMaps } from './maps.js';
 import { buildField } from './field.js';
 import { makePost } from './post.js';
+import { makeMatte } from './transparency.js';
 
 const q = new URLSearchParams(location.search);
 const num = (k, d) => (q.has(k) && q.get(k) !== '' ? Number(q.get(k)) : d);
@@ -39,7 +41,37 @@ const W = even(num('width', 1080));
 const cropped = q.has('height') && q.get('height') !== '';
 const H = cropped ? even(num('height', 0)) : even((W * image.height) / image.width);
 if (cropped) image = cropTo(image, W / H, (q.get('focus') || '0.5,0.5').split(',').map(Number));
+// Keep the original analysis first. A full-size canvas read can change
+// the browser's downsampling path for the small structure map.
 const maps = deriveMaps(image);
+// The MP4 encoder has no alpha channel. Preserve its original render path.
+const key = q.has('export') ? null : q.get('transparent');
+let matte = null;
+if (key && key !== '0') {
+  try {
+    if (!['alpha', 'black', 'white', 'mask'].includes(key)) throw Error('Unknown transparency mode');
+    let source = image;
+    if (key === 'mask') {
+      if (!q.get('mask')) throw Error('Specify mask=input/mask.png');
+      source = await loadImage('/' + q.get('mask').replace(/^\/+/, ''));
+      if (cropped) source = cropTo(source, W / H, (q.get('focus') || '0.5,0.5').split(',').map(Number));
+      if (source.width !== image.width || source.height !== image.height) throw Error('Mask and image dimensions must match');
+    }
+    const byte = (name, fallback) => {
+      const value = num(name, fallback);
+      if (!Number.isFinite(value) || value < 0 || value > 255) throw Error(name + ' must be in 0–255');
+      return value;
+    };
+    matte = makeMatte(source, {
+      mode: key, threshold: byte('threshold', 16), softness: byte('softness', 4),
+      chroma: byte('chroma', 0), sky: q.get('sky') === '1',
+    });
+    document.documentElement.style.background = document.body.style.background = 'transparent';
+  } catch (error) {
+    hud.textContent = error.message;
+    throw error;
+  }
+}
 
 // Cut the largest W:H window out of the image, placed by focus (0–1 each way).
 function cropTo(img, aspect, [fx = 0.5, fy = 0.5]) {
@@ -59,15 +91,15 @@ const MODES = ['ascii', 'flow'];
 let mode = MODES.includes(q.get('mode')) ? q.get('mode') : 'ascii';
 
 const canvas = document.getElementById('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas, alpha: !!matte, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(1);
 renderer.setSize(W, H, false);
 
 const field = buildField(renderer, {
-  image, maps, width: W, height: H, wind,
+  image, maps, matte, width: W, height: H, wind,
   light: rad(num('light', 130)), amp: num('amp', 1), density: num('density', 1),
 });
-const post = makePost(renderer, W, H, field);
+const post = makePost(renderer, W, H, field, !!matte, (key === 'black' || key === 'white') && q.get('sky') === '1');
 window.livingAscii = { field, post, renderer }; // handle for debugging in the console
 
 const info = `${W}×${H} · ${field.count.toLocaleString()} strands · wind ${Math.round((wind * 180) / Math.PI)}°`;

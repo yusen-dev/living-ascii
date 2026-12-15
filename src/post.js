@@ -17,13 +17,14 @@ const FINAL_FS = /* glsl */`
     vec2 v = (vUv - 0.5) * vec2(1.15, 0.85);
     c *= 1.0 - 0.22 * pow(clamp(dot(v, v) * 2.4, 0.0, 1.0), 1.6);
     c += (hash(gl_FragCoord.xy + uFrame * 17.31) - 0.5) * 0.02;   // film grain
-    gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    float alpha = texture(tScene, vUv).a;
+    gl_FragColor = vec4(clamp(c, 0.0, 1.0) * alpha, alpha);
   }`;
 
-export function makePost(renderer, W, H, field) {
+export function makePost(renderer, W, H, field, matte = false, sky = false) {
   const rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 4 });
   const dirRT = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType });
-  const ascii = new AsciiStrokes(renderer, W, H);
+  const ascii = new AsciiStrokes(renderer, W, H, { matte, sky });
   const finalMat = new THREE.ShaderMaterial({
     uniforms: { tScene: { value: rt.texture }, uFrame: { value: 0 } },
     vertexShader: QUAD_VS, fragmentShader: FINAL_FS, depthTest: false, depthWrite: false,

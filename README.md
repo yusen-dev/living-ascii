@@ -126,6 +126,12 @@ All set in the URL, e.g. `?img=input/x.jpg&wind=20&amp=1.3`.
 | `amp` | `1` | Sway amount |
 | `density` | `1` | Strand count multiplier |
 | `loop` | `12` | Loop length in seconds |
+| `transparent` | off | Canvas opacity from `alpha`, `black`, `white`, or `mask` |
+| `mask` | — | Same-size greyscale image for mask mode. White keeps the subject, black clears it |
+| `threshold` | `16` | Maximum per-channel distance from black or white to clear (0–255) |
+| `softness` | `4` | Fade width above the threshold (0–255). Zero gives a hard key |
+| `chroma` | `0` | Also clear pixels with a channel spread below this value (0–255) |
+| `sky` | `0` | Set to `1` with a colour key to preserve shadows below a skyline |
 | `fps` | `30` | Export frame rate |
 | `t` | — | Freeze at a point in the loop (0–1), for stills |
 | `export` | — | `ascii`, `flow` or both: render one loop and encode MP4s |
@@ -135,10 +141,31 @@ Space pauses.
 </details>
 
 <details>
+<summary><strong>Transparent web backgrounds</strong></summary>
+
+Use `?img=input/cutout.png&transparent=alpha` for an image with alpha, or
+`?img=input/photo.jpg&transparent=mask&mask=input/matte.png` for a separate mask.
+For a flat background try `transparent=white` or `transparent=black`.
+
+For a dark sky above a continuous foreground try
+`?img=input/photo.jpg&transparent=black&sky=1&threshold=18&softness=3`.
+Add `&chroma=15` to suppress neutral haze. This can remove grey subjects too.
+Sky mode estimates the start of dense foreground in each source column.
+Use a mask for overhangs, holes or backgrounds with overlapping colours.
+
+The renderer computes the matte once, moves it with the strands and averages
+coverage per ASCII cell. Sky mode treats ink and backing separately. View the
+canvas over a coloured page or iframe background. ASCII and flow support
+transparency in the browser. MP4 exports ignore these options and stay opaque.
+
+</details>
+
+<details>
 <summary><strong>Files</strong></summary>
 <br>
 
 ```
+src/transparency.js   source opacity and optional sky key
 src/maps.js      image → height and strand-direction maps
 src/field.js     strands, motion and light (vertex + fragment shaders)
 src/ascii.js     the ASCII layer: stroke atlas and per-cell colour solve

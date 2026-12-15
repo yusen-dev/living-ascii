@@ -82,31 +82,48 @@ function buildAtlas() {
 const QUAD_VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
 export class AsciiStrokes {
-  constructor(renderer, W, H, { sat = 0.97, glyphBoost = 2.0, highlightBoost = 1.3, lift = 1.0 } = {}) {
+  constructor(renderer, W, H, { matte = false, sky = false, sat = 0.97, glyphBoost = 2.0, highlightBoost = 1.3, lift = 1.0 } = {}) {
     this.renderer = renderer;
     const cols = Math.ceil(W / CELL_W), rows = Math.ceil(H / CELL_H);
+    const defines = matte ? { USE_MATTE: 1 } : {};
     this.cellRT = new THREE.WebGLRenderTarget(cols, rows, {
-      type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false,
+      count: matte ? 2 : 1, type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false,
     });
+    if (sky && matte) {
+      defines.SKY_MATTE = 1;
+      const mask = this.cellRT.textures[1];
+      mask.minFilter = mask.magFilter = THREE.LinearFilter;
+    }
     const atlas = buildAtlas();
     this.atlas = atlas;
     const cell = new THREE.Vector2(CELL_W, CELL_H), res = new THREE.Vector2(W, H);
 
     this.reduceMat = new THREE.ShaderMaterial({
+      defines,
       uniforms: { tColor: { value: null }, tDir: { value: null }, uRes: { value: res }, uCell: { value: cell } },
       vertexShader: QUAD_VS,
       fragmentShader: /* glsl */`
+        #ifdef USE_MATTE
+          // The first attachment already stores orientation in its fourth channel.
+          layout(location = 1) out highp vec4 coverage;
+        #endif
         uniform sampler2D tColor, tDir; uniform vec2 uRes, uCell;
         void main() {
           vec2 cell = floor(gl_FragCoord.xy);
           vec3 sum = vec3(0.0), mx = vec3(0.0);
           vec3 dir = vec3(0.0);
+          float area = 0.0;
           for (int y = 0; y < ${CELL_H}; y++) for (int x = 0; x < ${CELL_W}; x++) {
             vec2 uv = (cell * uCell + vec2(x, y) + 0.5) / uRes;
-            vec3 c = clamp(texture2D(tColor, uv).rgb, 0.0, 16.0);
+            vec4 sampleColor = texture2D(tColor, uv);
+            area += sampleColor.a;
+            vec3 c = clamp(sampleColor.rgb, 0.0, 16.0);
             sum += c; mx = max(mx, c);
             dir += texture2D(tDir, uv).rgb;
           }
+          #ifdef USE_MATTE
+            coverage = vec4(area / ${(CELL_W * CELL_H).toFixed(1)}, 0., 0., 1.);
+          #endif
           // mean of doubled-angle vectors: its angle halved is the strands'
           // heading, its length over the weight is how much they agree
           float coh = dir.z > 1e-4 ? length(dir.xy) / dir.z : 0.0;
@@ -118,7 +135,9 @@ export class AsciiStrokes {
     });
 
     this.drawMat = new THREE.ShaderMaterial({
+      defines,
       uniforms: {
+        tCoverage: { value: this.cellRT.textures[1] ?? null },
         tCells: { value: this.cellRT.texture }, tAtlas: { value: atlas.tex },
         uCell: { value: cell }, uGrid: { value: new THREE.Vector2(cols, rows) }, uRes: { value: res },
         uCount: { value: atlas.count }, uStrokes: { value: atlas.strokes }, uCover: { value: atlas.covers },
@@ -126,7 +145,7 @@ export class AsciiStrokes {
       },
       vertexShader: QUAD_VS,
       fragmentShader: /* glsl */`
-        uniform sampler2D tCells, tAtlas; uniform vec2 uCell, uGrid, uRes;
+        uniform sampler2D tCoverage, tCells, tAtlas; uniform vec2 uCell, uGrid, uRes;
         uniform float uCount, uStrokes, uSat, uGlyphBoost, uHighlightBoost, uLift;
         uniform float uCover[${RAMP.length + BINS * WEIGHTS.length}];
         float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -178,7 +197,30 @@ export class AsciiStrokes {
           vec3 col = m > 0.5 ? ink : c * b;
           vec2 vg = (fc / uRes - 0.5) * vec2(1.15, 0.85);
           col *= 1.0 - 0.22 * pow(clamp(dot(vg, vg) * 2.4, 0.0, 1.0), 1.6);  // same vignette as flow
-          gl_FragColor = vec4(col, 1.0);
+          #ifdef USE_MATTE
+            // One coverage value per glyph. Thin edge cells keep ink without
+            // the rectangular backing. Premultiply only at canvas output.
+            vec2 center = (cell + 0.5) / uGrid;
+            float a = texture2D(tCoverage, center).r;
+            #ifdef SKY_MATTE
+              // Ink can extend beyond the ridge. Keep the dark backing only
+              // inside the hill, where neighbouring cells also have support.
+              if (m > 0.5) {
+                a = smoothstep(0.001, 0.04, a);
+              } else {
+                vec2 d = 0.5 / uGrid;
+                float support = texture2D(tCoverage, center + d).r
+                              + texture2D(tCoverage, center - d).r
+                              + texture2D(tCoverage, center + vec2(d.x, -d.y)).r
+                              + texture2D(tCoverage, center + vec2(-d.x, d.y)).r;
+                a = smoothstep(0.10, 0.25, a) * smoothstep(1.95, 2.35, support);
+              }
+            #endif
+            a = floor(a * 255.0 + 0.5) / 255.0;  // match the canvas alpha precision
+            gl_FragColor = vec4(col * a, a);
+          #else
+            gl_FragColor = vec4(col, 1.0);
+          #endif
         }`,
     });
 
